@@ -78,6 +78,10 @@ Process environment wins over the file, the file is read once and cached for 60 
 - The market temperature is a heuristic score, not a forecast, and none of this is investment advice.
 - No watchlists, alerts, northbound flows or limit-up review yet — they are next-phase candidates, listed in the Chinese README.
 
+## DSH compatibility
+
+Every request goes through the DSH login gate: `connection.requestRejection(req)` on DSH ≤ 0.3, and `connection.isTrustedRequest(req)` followed by `connection:authentication.authenticate(req)` on DSH 0.4+ (the associated service is read lazily with `ctx.get(..., false)`, not added to static `inject`, so older profiles still activate). Untrusted Host/Origin gets 403, an unauthenticated request gets 401, and missing services or a failed check are rejected with 401.
+
 ## Docs
 
 Full design notes are in the Chinese README ([README.zh-CN.md](README.zh-CN.md)): the live/snapshot routing, the Sina fallback added after Eastmoney began resetting connections from this host, the turnover projection, the temperature formula, the strategy profiles, the API table, and the dated acceptance log.

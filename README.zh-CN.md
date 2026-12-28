@@ -349,8 +349,11 @@ quant 接口（同前缀 `/wallstreet/api`）：
 
 量化研究接口（二期）见上一节。
 
-鉴权：所有请求先过 `ctx.connection.requestRejection(req)`——Host/Origin 不在信任
-列表返回 403，未登录返回 401；不存在绕过登录的路径。
+鉴权：所有请求先过 DSH 登录闸门——DSH ≤0.3 用 `ctx.connection.requestRejection(req)`；
+DSH 0.4+ 先用 `connection.isTrustedRequest(req)` 校验 Host/Origin，再用
+`connection:authentication.authenticate(req)` 校验登录态（通过 `ctx.get(..., false)` 惰性
+读取，不加入静态 `inject`）。Host/Origin 不在信任列表返回 403，未登录返回 401；
+两代接口都取不到或校验异常时按 401 拒绝；不存在绕过登录的路径。
 
 AI 问答的数据口径：服务端在每次提问时按 `page` 重新取数，压成一段上下文再交给模型——
 盘面读 `/overview`（指数、宽度、涨停跌停、成交额、板块、温度、均线），异动读 `/moves`
