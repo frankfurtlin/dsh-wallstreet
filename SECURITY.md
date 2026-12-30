@@ -50,7 +50,9 @@ Out of scope:
 - 所有 `/wallstreet/api/*` 请求必须先过 DSH 登录闸门：Host/Origin 不可信返回 403，未登录或认证服务不可用返回 401；不得有绕过路由或静态文件路径。
 - 对市场只读：不接券商账户、不下单、不保存交易凭据。agent 工具与 GET/只读路由不改状态；写入仅限显式的同源 POST（本地设置、自选、持仓、清单、日报、AlphaPilot 同步），且只落在插件 `data/`（或测试用 env 覆盖目录）。
 - 密钥只留在宿主：`MX_APIKEY`、`TAVILY_API_KEY`（env 或 `.env.local`，权限 0600）与 AlphaPilot OAuth 令牌（`data/alphapilot-auth.json`，权限 0600）不得进入浏览器、日志、响应或 git。
-- 外部数据（行情、资讯、公告、研报、AlphaPilot 数据、LLM 输出）一律不可信：只以文本渲染，不注入 HTML，不作为代码/SQL/shell 执行；研究查询只走固定白名单。
+- 外部数据（行情、资讯、公告、研报、AlphaPilot 数据、LLM 输出）一律不可信：只以文本渲染，不注入 HTML，不作为代码/SQL/shell 执行；外部 URL 只允许 http/https（`makeItem`、store 读写、检索结果、前端 `href` 统一过滤）；研究查询只走固定白名单。
+- 宿主抓取走 SSRF 约束：`upstream`/`market`/`search` 请求经 `lib/hub/url-guard.js` 解析目标主机 A/AAAA 记录并拒绝回环/内网/link-local/组播/保留地址，重定向手动逐跳校验（最多 5 跳）；默认拒绝内网，仅显式 `DSH_WALLSTREET_ALLOW_PRIVATE_FETCH=1` 放行本地测试/自建内网源。
+- 写入口有限流：显式写 POST 经进程内滑动窗口限流（通用 30 次/分钟；抓取/模型/外部副作用 6 次/分钟；`/ask` 12 次/分钟）；限流在内存、重启清零，不替代 DSH 认证。
 - 输入与路径要校验：公司代码限 6 位数字、AlphaPilot 数据 key 走 `safeRelativeKey`、POST 有请求体大小上限；上游失败按分区降级并显示 warning，不编造数据。
 
 ## Severity / 严重程度口径

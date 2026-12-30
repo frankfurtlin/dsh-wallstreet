@@ -37,12 +37,12 @@
 
 ## 特权操作与高风险组件
 
-- 网络抓取：`lib/market.js`、`lib/hub/sources.js`、`lib/hub/upstream.js`、`lib/hub/body.js`、`lib/search.js`、`lib/alphapilot*.js`、`lib/hub/watchlist.js`。部分路径有超时、缓存、退避、每轮预算；没有统一全局出站限流。
+- 网络抓取：`lib/market.js`、`lib/hub/sources.js`、`lib/hub/upstream.js`、`lib/hub/body.js`、`lib/search.js`、`lib/alphapilot*.js`、`lib/hub/watchlist.js`。已提交的 `upstream.js`、`market.js`、`search.js` 请求经 `lib/hub/url-guard.js` 解析主机 A/AAAA 记录并拒绝回环/内网/link-local/组播/保留地址，重定向手动逐跳校验；默认拒绝内网，仅显式 `DSH_WALLSTREET_ALLOW_PRIVATE_FETCH=1` 放行。其它路径仍使用各自 fetch；部分路径有超时、缓存、退避、每轮预算；没有统一全局出站限流。
 - 本地写：`data/hub.db`、`data/hub-settings.json`、`data/watchlist.json`、`data/checklist.json`、`data/digest/`、`data/alphapilot*`、`data/company-facts/`、`data/factors(-ap)/` 等；配置/清单类用临时文件 + rename 原子写。`/hub/digest` 的 `publish:true` 还会调用共享 `~/scripts/kb/kb_publish.py`（可用 `DSH_WALLSTREET_KB_PUBLISH` 覆盖）把日报投喂知识库，属于对外副作用。
 - 子进程/脚本：白名单查询、股票名称刷新、日报发布；脚本路径/解释器可能由 `DSH_WALLSTREET_PYTHON`、`DSH_WALLSTREET_KB_PUBLISH` 等 env 覆盖；参数不是用户文本拼出的 shell。
-- 浏览器导航：面板把资讯/公告/公司/检索结果里的 URL 直接作为 `target="_blank"` 链接打开；AlphaPilot 授权 URL 用 `window.open(..., "_blank", "noopener")`。
+- 浏览器导航：面板把资讯/公告/公司/检索结果里的 URL 经 `safeExternalUrl`/`ExternalLink` 只对 http(s) 生成 `target="_blank"` 链接，其它协议按文本渲染；AlphaPilot 授权 URL 也先过同一白名单再 `window.open`。
 - 凭据读取：`lib/search.js` 读 `.env.local`（缓存 60s）用于检索；`lib/alphapilot.js` 读写 OAuth 文件；`lib/hub/watchlist.js` 用 MX key。任何错误路径都不应把密钥/令牌带进响应或日志。
-- LLM 额度：`/ask` 全局 12 次/分钟；`/hub/summarize` 单次最多 3 条；`/hub/sync`、`/hub/config` 等会触发抓取或写配置。除 `/ask` 外没有独立限流。
+- LLM 额度：`/ask` 全局 12 次/分钟；显式写 POST 统一经进程内滑动窗口限流（通用 30 次/分钟；`/hub/sync`、`/hub/summarize`、`/hub/digest` 等抓取/模型/外部副作用 6 次/分钟）；`/hub/summarize` 单次最多 3 条。
 - 文件/路径：AlphaPilot 下载 key 经 `safeRelativeKey` 限相对路径、拒绝 `..`/反斜杠；公司代码限 6 位数字；快照文件名固定；POST body 有大小上限（多处 16–256KB，见 `lib/index.js`/`lib/hub/index.js`）。
 
 ## 代码之外无法确认的假设
@@ -56,16 +56,16 @@
 ## 已知限制
 
 - 单用户假设：无多租户、无端点级授权、无独立 CSRF token（依赖 DSH 会话与同源/Origin 检查）；任何有效 DSH 会话可调写接口。
-- 除 `/ask` 的 12 次/分钟外，写/抓取/模型讨论类 POST（`/hub/sync`、`/hub/summarize`、`/hub/config`、`/hub/portfolio/import`、AlphaPilot sync 等）无独立限流；body 有大小的上限，但重复 POST 仍可消耗资源/额度。
+- 写 POST 有进程内滑动窗口限流（`lib/ratelimit.js`；通用 30 次/分钟，抓取/模型/外部副作用 6 次/分钟，`/ask` 12 次/分钟），但计数在单进程内存、重启清零、无按用户/全局出站配额；body 有大小上限，仍不能阻止分布式或重启后的重复消耗。
 - 外部内容会进入 LLM 提示词（资讯摘要、面板问答），存在提示词注入与错误输出风险；插件不自动执行模型给出的操作，但用户可能被误导。AI 建议会落库并参与校准（`recordAdvice`），属于本地状态写入。
-- 前端 `client.js` 把数据里的 `item.url`/`event.url`/搜索结果 `url` 等直接作为 `<a href>`；`advice.js` 的引用检查与 `body.js` 的正文抓取各自用 `isHttpUrl`，但 `makeItem` 入库时不校验 scheme，客户端也未见统一协议白名单。若上游返回非 http(s) URL，存在危险链接展示风险，需在评审/加固时确认。
-- 正文抓取（`lib/hub/body.js`）只校验 http(s)、允许重定向跟随，未封禁回环/内网地址；若上游给恶意 URL，宿主可能向内网发起 GET（SSRF 面）。当前仅高重要度事件、每轮最多 3 条、8s 单条/15s 整轮预算，结果截 20k 字符。
+- URL 协议白名单已覆盖 `makeItem`、store 读写、检索结果与前端 `href`（非 http(s) 丢弃或按文本展示）；残余是仅做 scheme 过滤，不验证上游链接最终内容/真实性。
+- `upstream`/`market`/`search` 已做 SSRF 校验：解析主机所有 A/AAAA 记录并拒绝回环/内网/link-local/组播/保留地址，重定向手动逐跳校验；`DSH_WALLSTREET_ALLOW_PRIVATE_FETCH=1` 才显式放行内网。残余：DNS 解析与 fetch 之间存在 rebinding 窗口（Node 内置 fetch 不支持固定 lookup）；其它未纳入本次提交的抓取路径（含本地 WIP `lib/hub/body.js`）仍按各自实现，需在提交前单独加固。正文抓取仍受每轮 3 条、8s 单条/15s 整轮预算与 20k 字符截断约束。
 - 上游 HTML→文本/正文提取是简化实现，不是浏览器级解析沙箱；有超时/每轮预算，但畸形或超大响应仍可能消耗 CPU/内存。
 - 数据/凭据明文存本地（`data/`、`.env.local`、SQLite），无静态加密；依赖主机权限、备份与磁盘安全。
 - `data/` 文件可被同用户/本机其他进程（取决于权限）修改，插件信任本地文件；拥有本地 shell/root 的攻击者按 SECURITY.md 不在范围内。
 - MCP stdio 无鉴权；向别的机器分享需另加网络与鉴权边界（见 docs/mcp-server.md）。
 - 不验证上游数据真实性/准确性/时效，不保证行情实时；市场温度/因子/策略/回测是研究口径，不构成投资建议。
-- 待确认：AlphaPilot OAuth 文件权限在所有部署下是否始终 0600（写入时显式 `mode: 0o600` + `chmod`，旧文件/目录权限需确认）；`.env.local` 若被其他本地用户控制，可改变密钥来源；`DSH_WALLSTREET_*` 可覆盖数据/脚本/解释器路径，默认视为受信本地配置。
+- 待确认：AlphaPilot OAuth 文件权限在所有部署下是否始终 0600（写入时显式 `mode: 0o600` + `chmod`，旧文件/目录权限需确认）；`.env.local` 若被其他本地用户控制，可改变密钥来源；`DSH_WALLSTREET_*` 与 `DSH_WALLSTREET_ALLOW_PRIVATE_FETCH` 可覆盖数据/脚本/解释器/内网抓取策略，默认视为受信本地配置。
 
 ## 更新触发条件
 

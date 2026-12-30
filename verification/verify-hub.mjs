@@ -16,6 +16,9 @@ import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+// 本脚本的「错误分类」用例会起 127.0.0.1 假上游；SSRF 校验默认拒绝回环，验收进程显式放行。
+process.env.DSH_WALLSTREET_ALLOW_PRIVATE_FETCH = process.env.DSH_WALLSTREET_ALLOW_PRIVATE_FETCH || '1'
+
 const DB = join(tmpdir(), `wallstreet-hub-verify-${process.pid}.db`)
 process.env.DSH_WALLSTREET_HUB_DB = DB
 for (const suffix of ['', '-wal', '-shm']) rmSync(DB + suffix, { force: true })

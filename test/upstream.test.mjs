@@ -19,6 +19,10 @@ import {
   DEFAULT_RETRIES,
 } from '../lib/hub/upstream.js'
 
+// 本文件只用本进程起的 127.0.0.1 临时服务做网络桩；SSRF 校验默认拒绝回环/内网，
+// 所以显式放行内网。只影响该测试进程，生产默认仍是拒绝。
+process.env.DSH_WALLSTREET_ALLOW_PRIVATE_FETCH = '1'
+
 let server
 let base
 let hits = {}

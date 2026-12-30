@@ -44,6 +44,36 @@ window.__ModuleLoader__.load({
     // 数值统一用等宽字体：表格和卡片里的数字列宽稳定，不随数值跳动。
     var NUM_FONT = 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
 
+    /** 外部链接只允许 http/https；其它协议（javascript:/data:/ftp:）一律不生成可点击链接。 */
+    function safeExternalUrl(value) {
+      var text = String(value == null ? "" : value).trim();
+      if (!/^https?:\/\//i.test(text)) return "";
+      try {
+        var parsed = new URL(text);
+        if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) return "";
+        return text;
+      } catch (error) {
+        return "";
+      }
+    }
+
+    /** 外部链接统一入口：非法协议按纯文本渲染，合法协议才生成新窗口 <a>。 */
+    function ExternalLink(props) {
+      var href = safeExternalUrl(props.url);
+      if (!href) return h("span", { style: props.style }, props.children);
+      return h(
+        "a",
+        {
+          href: href,
+          target: "_blank",
+          rel: props.rel || "noopener noreferrer",
+          onClick: props.onClick,
+          style: props.style,
+        },
+        props.children,
+      );
+    }
+
     /** 容器宽度（ResizeObserver）：用于面板内布局的响应式断点。 */
     function useElementWidth(ref) {
       var state = react.useState(0);
@@ -2598,11 +2628,9 @@ window.__ModuleLoader__.load({
               "li",
               { key: "news-" + index, style: { borderBottom: "1px solid " + COLORS.border } },
               h(
-                "a",
+                ExternalLink,
                 {
-                  href: item.url || "#",
-                  target: "_blank",
-                  rel: "noopener noreferrer",
+                  url: item.url,
                   style: { color: "inherit", textDecoration: "none", display: "block", padding: "6px 0" },
                 },
                 h("span", { style: { color: COLORS.faint, marginRight: 8, fontVariantNumeric: "tabular-nums" } }, item.time || "—"),
@@ -3082,11 +3110,9 @@ window.__ModuleLoader__.load({
                   "div",
                   { key: index, "data-resource-result": "", style: { fontSize: 12.5, lineHeight: 1.65 } },
                   h(
-                    "a",
+                    ExternalLink,
                     {
-                      href: item.url || "#",
-                      target: "_blank",
-                      rel: "noreferrer noopener",
+                      url: item.url,
                       style: { color: "inherit", fontWeight: 600, textDecoration: "none" },
                     },
                     item.title || "（无标题）",
@@ -3458,6 +3484,7 @@ window.__ModuleLoader__.load({
           sources.length
             ? sources.map(function (source, index) {
                 var title = source.title || "（无标题）";
+                var href = safeExternalUrl(source.url);
                 return h(
                   "div",
                   {
@@ -3465,11 +3492,11 @@ window.__ModuleLoader__.load({
                     style: { display: "flex", alignItems: "baseline", gap: 6, fontSize: 12, lineHeight: 1.6 },
                   },
                   h(Tag, null, source.label || source.source || "来源"),
-                  source.url
+                  href
                     ? h(
                         "a",
                         {
-                          href: source.url,
+                          href: href,
                           target: "_blank",
                           rel: "noopener noreferrer",
                           onClick: stopClick,
@@ -3494,11 +3521,11 @@ window.__ModuleLoader__.load({
                 );
               })
             : h("div", { style: { fontSize: 12, color: COLORS.muted } }, "簇内没有可用的源明细"),
-          event.url
+          safeExternalUrl(event.url)
             ? h(
                 "a",
                 {
-                  href: event.url,
+                  href: safeExternalUrl(event.url),
                   target: "_blank",
                   rel: "noopener noreferrer",
                   onClick: stopClick,

@@ -64,7 +64,7 @@ node --test test/mcp-server.test.mjs
 ## 自动化检查
 
 - `npm run check`：只做 `node --check` 语法检查（不是 lint/类型检查）。注意它未覆盖 `lib/quant.js`、`scripts/alphapilot-sync.mjs`、`scripts/alphapilot-tools.mjs`、`scripts/backfill-announce-extract.mjs`；改这些文件时单独 `node --check <file>`。
-- `npm test`：`node --test "test/**/*.test.mjs"`，当前 32 个测试文件，以纯函数/临时夹具为主，含真实的 MCP 子进程协议冒烟（不联网）。新增行为/修复 bug 要带回归用例；不要靠删断言或静音检查让测试变绿。
+- `npm test`：`node --test "test/**/*.test.mjs"`，以纯函数/临时夹具为主，含真实的 MCP 子进程协议冒烟（不联网）。新增行为/修复 bug 要带回归用例；不要靠删断言或静音检查让测试变绿。`test/security-hardening.test.mjs` 覆盖 URL 协议白名单、抓取 SSRF（URL guard/upstream 本地桩，需显式环境变量放行）与写 POST 限流。
 - CI 只跑 `npm run check` + `npm test`；实时上游、模型、浏览器与 Python 测试不在 CI 内，改到对应模块要本地按上表补跑。
 - 基线处理：改动前先记录失败项；只把新增失败算回归。实时脚本可能因上游限流/断网/认证过期/非交易时段失败，记录时间、命令与原始错误，不要当通过。
 - 静态审计：`node --test test/mcp-server.test.mjs` 覆盖 MCP 协议；秘密扫描没有独立脚本，评审时至少检查 diff 不含密钥/令牌/`.env.local` 内容，且新增日志不打印凭据。

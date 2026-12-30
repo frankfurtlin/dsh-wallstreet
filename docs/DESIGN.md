@@ -16,8 +16,9 @@
 - 只读工具：`wallstreet_*` 不写库、不下单、不读 AlphaPilot 令牌、不执行任意 SQL/代码；只有显式 POST（如 sync/summarize/config/portfolio/checklist/digest/alphapilot connect/sync）可改本地状态，且写入限于 `data/` 或 env 指定的测试目录。
 - 数据口径：实时/快照/缺失每区都有标识；上游失败必须降级并有 warning；`sources`、`dataMode`、`warnings` 不能被前端丢弃或改成暗示实时的文案。
 - 秘密：`MX_APIKEY`/`TAVILY_API_KEY` 只由宿主从 env/`.env.local` 读，AlphaPilot 令牌只写 `data/alphapilot-auth.json`（0600），都不进响应/日志/前端/仓库。
-- 路径与输入：AlphaPilot 数据 key 走 `safeRelativeKey`；公司代码限 6 位数字；POST body 有大小上限；新写路由要加入 `lib/index.js` 的 `isHubWrite` 白名单并做方法校验。
-- 外部内容不可信：展示走 React 文本节点，不把上游 HTML 当 DOM；抓取正文只对 http(s) 且受预算限制；工具输出按字符截断；LLM 输出只作为文本/建议保存。
+- 路径与输入：AlphaPilot 数据 key 走 `safeRelativeKey`；公司代码限 6 位数字；POST body 有大小上限；新写路由要加入 `lib/index.js` 的 `WRITE_POST_PATHS` 清单、做方法校验并纳入写 POST 限流。
+- 外部内容不可信：展示走 React 文本节点，不把上游 HTML 当 DOM；外部 URL 只允许 http/https（`makeItem`/store 写入与读取/检索结果/前端 `href` 统一过滤）；`upstream`/`market`/`search` 抓取经 `lib/hub/url-guard.js` 校验主机 IP 并逐跳校验重定向，默认拒绝回环/内网（`DSH_WALLSTREET_ALLOW_PRIVATE_FETCH=1` 显式放行），且受预算限制；工具输出按字符截断；LLM 输出只作为文本/建议保存。
+- 写入口有限流：所有显式写 POST 经 `lib/ratelimit.js` 进程内滑动窗口限流（通用 30 次/分钟，抓取/模型/外部副作用 6 次/分钟，`/ask` 12 次/分钟）；重启清零。
 - 存储：配置/清单/自选/持仓等 JSON 用临时文件 + rename 原子写；`hub.db` 用 WAL + `busy_timeout`；回填/迁移要幂等（如 `backfill-announce-extract.mjs`）。
 - 环境变量：多个模块在加载时读 `DSH_WALLSTREET_*`（如 `store.js` 的 `DATA_DIR`、`market.js` 的路径）；测试/验收要用 env 指向临时目录并在 import 前设置（或起子进程），不要改正式 `data/`。
 - 依赖：当前零第三方 JS 运行时依赖，优先用 Node 内置模块（`node:sqlite`、`fetch` 等）；新增依赖前先评估 DSH 打包/宿主加载与安全影响（流程待确认）。
@@ -43,7 +44,7 @@
   - `data/alphapilot/`、`data/alphapilot-auth.json`、`data/factors(-ap)/`、`data/company-facts/`、`data/stock-names.json`、`data/sector-members.json`：同步/研究产物或缓存，可重建（各自 env 可覆盖）。
   - `data/quant-archive/`：冻结归档，只读。
 - 数据来源：实时行情/资讯直接抓公开上游（腾讯、东财、新浪、巨潮、华尔街见闻、gov.cn 等，见 `lib/market.js`/`lib/hub/sources.js`）；检索走妙想/Tavily；AI 走宿主 `ctx.llm`；AlphaPilot 走其 MCP/签名 URL；研究计算由 Python 离线/子进程生成。
-- 运行态：`lib/index.js` 的 ask 限流计数、各处 TTL 缓存都在进程内存，重启即失；`hub` 调度器随启动/HMR 重建；客户端定时器随页面生命周期。
+- 运行态：`lib/index.js` 的 `/ask` 与写 POST 限流计数、各处 TTL 缓存都在进程内存，重启即失；`hub` 调度器随启动/HMR 重建；客户端定时器随页面生命周期。
 
 ## 相关文档
 
