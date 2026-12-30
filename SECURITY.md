@@ -45,6 +45,22 @@ Out of scope:
   exploitable. Dependency upgrades are still welcome as normal pull requests.
 - Social engineering, physical access, and DoS/load tests against instances you do not own.
 
+## Security invariants / 安全不变量
+
+- 所有 `/wallstreet/api/*` 请求必须先过 DSH 登录闸门：Host/Origin 不可信返回 403，未登录或认证服务不可用返回 401；不得有绕过路由或静态文件路径。
+- 对市场只读：不接券商账户、不下单、不保存交易凭据。agent 工具与 GET/只读路由不改状态；写入仅限显式的同源 POST（本地设置、自选、持仓、清单、日报、AlphaPilot 同步），且只落在插件 `data/`（或测试用 env 覆盖目录）。
+- 密钥只留在宿主：`MX_APIKEY`、`TAVILY_API_KEY`（env 或 `.env.local`，权限 0600）与 AlphaPilot OAuth 令牌（`data/alphapilot-auth.json`，权限 0600）不得进入浏览器、日志、响应或 git。
+- 外部数据（行情、资讯、公告、研报、AlphaPilot 数据、LLM 输出）一律不可信：只以文本渲染，不注入 HTML，不作为代码/SQL/shell 执行；研究查询只走固定白名单。
+- 输入与路径要校验：公司代码限 6 位数字、AlphaPilot 数据 key 走 `safeRelativeKey`、POST 有请求体大小上限；上游失败按分区降级并显示 warning，不编造数据。
+
+## Severity / 严重程度口径
+
+- **High（高）**：认证绕过或未登录访问 `/wallstreet/api/*`；API key、OAuth 令牌、cookie 或个人持仓数据泄漏；任意代码/命令执行或越过插件数据目录的路径穿越。
+- **Medium（中）**：已登录范围内的非预期本地状态读写；可被本地利用的路径穿越；面板/日报的存储型或反射型注入；有实际影响的 SSRF；单账号即可触发的无限配额/磁盘消耗。
+- **Low（低）**：无可利用影响的校验缺口；实时/快照标识误导；需要已有本地 shell 或 root 权限的问题（见下方 out of scope）。
+
+本项目为单用户自托管项目；未启用 DSH 认证或暴露在不受信网络属于运维配置问题（out of scope）。
+
 ## Handling
 
 1. The report is acknowledged in the advisory.
